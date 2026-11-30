@@ -26,6 +26,28 @@ const toDateKey = (dateObj) => {
   return `${y}-${m}-${d}`;
 };
 
+// Helper parsing tanggal aman dari string SQL ("YYYY-MM-DD HH:mm:ss") tanpa pergeseran UTC
+const parseLocalDateTime = (rawValue) => {
+  if (!rawValue) return null;
+  if (rawValue instanceof Date) return rawValue;
+  const str = String(rawValue).trim();
+  const match = str.match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2}))?)?/,
+  );
+  if (match) {
+    return new Date(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]),
+      Number(match[4] || 0),
+      Number(match[5] || 0),
+      Number(match[6] || 0),
+    );
+  }
+  const fallback = new Date(str);
+  return Number.isNaN(fallback.getTime()) ? null : fallback;
+};
+
 const mapDbStatusToBadge = (dbStatus) => {
   if (!dbStatus || dbStatus === "Pending" || dbStatus === "Menunggu")
     return "Pending";
@@ -83,16 +105,18 @@ export default function UserDashboardPage() {
 
           if (Array.isArray(json.data)) {
             const mappedAll = json.data.map((row) => {
-              const tglPengajuan = row.tgl_mulai
-                ? new Date(row.tgl_mulai).toLocaleDateString("id-ID", {
+              const parsedStart = parseLocalDateTime(row.tgl_mulai);
+
+              const tglPengajuan = parsedStart
+                ? parsedStart.toLocaleDateString("id-ID", {
                     day: "numeric",
                     month: "long",
                     year: "numeric",
                   })
                 : "-";
 
-              const tglAcara = row.tgl_mulai
-                ? new Date(row.tgl_mulai).toLocaleDateString("id-ID", {
+              const tglAcara = parsedStart
+                ? parsedStart.toLocaleDateString("id-ID", {
                     weekday: "long",
                     day: "numeric",
                     month: "long",
@@ -100,9 +124,7 @@ export default function UserDashboardPage() {
                   })
                 : "-";
 
-              const dateKeyAcara = row.tgl_mulai
-                ? toDateKey(new Date(row.tgl_mulai))
-                : null;
+              const dateKeyAcara = parsedStart ? toDateKey(parsedStart) : null;
 
               return {
                 id: row.id_peminjaman_ruang,
@@ -168,7 +190,7 @@ export default function UserDashboardPage() {
     dbTotals.totalInventaris - totalSemuaInventarisDipinjam,
   );
 
-  // Kalkulasi Grid Kalender Bulanan
+  // Kalkulasi Grid Kalender Bulanan (dinamis 35 atau 42 sel agar akhir bulan tidak terpotong)
   const year = currentMonth.getFullYear();
   const month = currentMonth.getMonth();
   const firstDayOfMonth = new Date(year, month, 1).getDay();
@@ -191,7 +213,8 @@ export default function UserDashboardPage() {
       dateKey: toDateKey(new Date(year, month, d)),
     });
   }
-  while (calendarCells.length < 35) {
+  const totalCells = calendarCells.length <= 35 ? 35 : 42;
+  while (calendarCells.length < totalCells) {
     const nextDay = calendarCells.length - (startOffset + daysInMonth) + 1;
     calendarCells.push({
       day: nextDay,
