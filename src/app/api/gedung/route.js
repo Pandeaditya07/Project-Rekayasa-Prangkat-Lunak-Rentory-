@@ -66,7 +66,7 @@ export async function GET() {
   }
 }
 
-// POST: Tambah Gedung atau Ruang baru dari Admin
+// POST: Tambah Gedung atau Ruang baru dari Admin (dengan generator ID otomatis)
 export async function POST(req) {
   try {
     const { jenis, nama, kapasitas, fasilitas, id_gedung } = await req.json();
@@ -78,6 +78,11 @@ export async function POST(req) {
       const [cols] = await db.query(`SHOW COLUMNS FROM ruangan`);
       const fields = cols.map((c) => c.Field);
 
+      const [maxRows] = await db.query(
+        `SELECT COALESCE(MAX(id_ruangan), 0) + 1 AS nextId FROM ruangan`,
+      );
+      const nextRuanganId = maxRows[0]?.nextId || 1;
+
       if (fields.includes("id_gedung")) {
         let parentGedungId = id_gedung || null;
         if (!parentGedungId) {
@@ -85,20 +90,25 @@ export async function POST(req) {
           parentGedungId = g[0]?.id_gedung || null;
         }
         await db.query(
-          `INSERT INTO ruangan (id_gedung, nama_ruangan, kapasitas, fasilitas) VALUES (?, ?, ?, ?)`,
-          [parentGedungId, nama, kap, fas],
+          `INSERT INTO ruangan (id_ruangan, id_gedung, nama_ruangan, kapasitas, fasilitas) VALUES (?, ?, ?, ?, ?)`,
+          [nextRuanganId, parentGedungId, nama, kap, fas],
         );
       } else {
         await db.query(
-          `INSERT INTO ruangan (nama_ruangan, kapasitas, fasilitas) VALUES (?, ?, ?)`,
-          [nama, kap, fas],
+          `INSERT INTO ruangan (id_ruangan, nama_ruangan, kapasitas, fasilitas) VALUES (?, ?, ?, ?)`,
+          [nextRuanganId, nama, kap, fas],
         );
       }
     } else {
       await ensureColumns("gedung");
+      const [maxRows] = await db.query(
+        `SELECT COALESCE(MAX(id_gedung), 0) + 1 AS nextId FROM gedung`,
+      );
+      const nextGedungId = maxRows[0]?.nextId || 1;
+
       await db.query(
-        `INSERT INTO gedung (nama_gedung, kapasitas, fasilitas) VALUES (?, ?, ?)`,
-        [nama, kap, fas],
+        `INSERT INTO gedung (id_gedung, nama_gedung, kapasitas, fasilitas) VALUES (?, ?, ?, ?)`,
+        [nextGedungId, nama, kap, fas],
       );
     }
 
