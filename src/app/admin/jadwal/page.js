@@ -2,6 +2,16 @@
 
 import { useState, useEffect, useCallback } from "react";
 
+// Samakan pemetaan status persis seperti patokan di Kelola Peminjaman
+const formatStatusLabel = (dbStatus) => {
+  if (!dbStatus || dbStatus === "Pending" || dbStatus === "Menunggu")
+    return "Menunggu";
+  if (dbStatus === "Approved" || dbStatus === "Disetujui" || dbStatus === "ACC")
+    return "Disetujui";
+  if (dbStatus === "Rejected" || dbStatus === "Ditolak") return "Ditolak";
+  return dbStatus;
+};
+
 function transformJadwalData(jsonGedung, jsonPeminjaman) {
   const todayStr = new Date().toISOString().split("T")[0];
   const allLoans =
@@ -18,10 +28,7 @@ function transformJadwalData(jsonGedung, jsonPeminjaman) {
     jsonGedung?.success && Array.isArray(jsonGedung.data)
       ? jsonGedung.data.map((item) => {
           const isUsedToday = gedungLoans.some((loan) => {
-            const isApproved =
-              loan.status === "Approved" ||
-              loan.status === "Disetujui" ||
-              loan.status === "ACC";
+            const isApproved = formatStatusLabel(loan.status) === "Disetujui";
             if (!isApproved || !loan.tgl_mulai) return false;
 
             const loanDate = new Date(loan.tgl_mulai)
@@ -72,17 +79,6 @@ function transformJadwalData(jsonGedung, jsonPeminjaman) {
         })
       : "--.--";
 
-    let statusLabel = "Menunggu";
-    if (
-      row.status === "Approved" ||
-      row.status === "Disetujui" ||
-      row.status === "ACC"
-    ) {
-      statusLabel = "Disetujui";
-    } else if (row.status === "Rejected" || row.status === "Ditolak") {
-      statusLabel = "Ditolak";
-    }
-
     return {
       id: row.id_peminjaman_ruang,
       tanggal: tanggalStr,
@@ -90,7 +86,7 @@ function transformJadwalData(jsonGedung, jsonPeminjaman) {
       gedung: row.nama_ruangan || row.nama_gedung || "-",
       kegiatan: row.nama_kegiatan || "-",
       peminjam: row.organisasi || row.peminjam || `User #${row.id_user}`,
-      status: statusLabel,
+      status: formatStatusLabel(row.status),
     };
   });
 
@@ -431,9 +427,9 @@ export default function JadwalPage() {
                           className={`px-2.5 py-0.5 rounded text-[10px] font-bold uppercase ${
                             item.status === "Disetujui"
                               ? "bg-emerald-950 text-emerald-300 border border-emerald-800/50"
-                              : item.status === "Ditolak"
-                                ? "bg-rose-950 text-rose-300 border border-rose-800/50"
-                                : "bg-amber-950 text-amber-300 border border-amber-800/50"
+                              : item.status === "Menunggu"
+                                ? "bg-amber-950 text-amber-300 border border-amber-800/50"
+                                : "bg-rose-950 text-rose-300 border border-rose-800/50"
                           }`}
                         >
                           {item.status}
