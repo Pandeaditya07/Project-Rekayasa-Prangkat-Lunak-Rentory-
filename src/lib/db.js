@@ -6,6 +6,7 @@ export const db = mysql.createPool({
   user: process.env.DB_USER || "root",
   password: process.env.DB_PASSWORD || "",
   database: process.env.DB_NAME || "rentory",
+  dateStrings: true,
   ssl:
     process.env.DB_SSL === "true" ? { rejectUnauthorized: false } : undefined,
 });
