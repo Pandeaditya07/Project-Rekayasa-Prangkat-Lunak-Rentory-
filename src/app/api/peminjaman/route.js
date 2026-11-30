@@ -1,9 +1,25 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
-// 1. GET: Ambil semua data peminjaman + ekstrak organisasi dari form + daftar gedung/ruangan + statistik
-export async function GET() {
+// 1. GET: Ambil daftar peminjaman ringan (tanpa payload Base64 berat) ATAU ambil 1 file surat spesifik
+export async function GET(req) {
   try {
+    const { searchParams } = new URL(req.url);
+    const suratId = searchParams.get("suratId");
+
+    // Jika diminta file surat PDF untuk 1 transaksi tertentu (saat klik Lihat PDF)
+    if (suratId) {
+      const [suratRows] = await db.query(
+        `SELECT file_surat FROM peminjaman_ruang WHERE id_peminjaman_ruang = ?`,
+        [suratId],
+      );
+      return NextResponse.json({
+        success: true,
+        file_surat: suratRows[0]?.file_surat || null,
+      });
+    }
+
+    // Query utama TANPA menarik isi Base64 file_surat agar respons super cepat
     const [rows] = await db.query(`
       SELECT 
         pr.id_peminjaman_ruang,
@@ -18,7 +34,7 @@ export async function GET() {
         pr.tgl_selesai,
         pr.status,
         pr.catatan_admin,
-        pr.file_surat
+        IF(pr.file_surat IS NOT NULL AND pr.file_surat != '', 1, 0) AS ada_surat
       FROM peminjaman_ruang pr
       LEFT JOIN users u ON pr.id_user = u.id_user
       LEFT JOIN gedung g ON pr.id_gedung = g.id_gedung
@@ -42,63 +58,57 @@ export async function GET() {
         ...row,
         organisasi: organisasiPengaju,
         nama_kegiatan: kegiatanBersih,
+        file_surat: row.ada_surat
+          ? `/api/peminjaman?suratId=${row.id_peminjaman_ruang}`
+          : null,
       };
     });
 
-    let gedungList = [];
-    let ruanganList = [];
-    try {
-      const [gRows] = await db.query(
-        `SELECT * FROM gedung ORDER BY nama_gedung ASC`,
+    // Jalankan query gedung, ruangan, dan inventaris secara paralel agar super cepat
+    const [[gedungRes], [ruanganRes], [invRes]] = await Promise.all([
+      db
+        .query(`SELECT * FROM gedung ORDER BY nama_gedung ASC`)
+        .catch(() => [[]]),
+      db
+        .query(`SELECT * FROM ruangan ORDER BY nama_ruangan ASC`)
+        .catch(() => [[]]),
+      db.query(`SELECT * FROM inventaris`).catch(() => [[]]),
+    ]);
+
+    const totalGedung = gedungRes.length + ruanganRes.length;
+    const totalInventaris = invRes.reduce((sum, r) => {
+      const val = Math.max(
+        Number(r.jumlah ?? 0),
+        Number(r.jumlah_unit ?? 0),
+        Number(r.jumlah_barang ?? 0),
+        Number(r.jumlah_total ?? 0),
+        Number(r.jumlah_tersedia ?? 0),
+        Number(r.stok ?? 0),
+        Number(r.stok_barang ?? 0),
+        Number(r.tersedia ?? 0),
+        Number(r.qty ?? 0),
+        Number(r.kuantitas ?? 0),
       );
-      gedungList = gRows;
-    } catch (e) {
-      console.error("Ambil list gedung error:", e.message);
-    }
+      return sum + val;
+    }, 0);
 
-    try {
-      const [rRows] = await db.query(
-        `SELECT * FROM ruangan ORDER BY nama_ruangan ASC`,
-      );
-      ruanganList = rRows;
-    } catch (e) {
-      console.error("Ambil list ruangan error:", e.message);
-    }
-
-    const totalGedung = gedungList.length + ruanganList.length;
-
-    let totalInventaris = 0;
-    try {
-      const [invRows] = await db.query(`SELECT * FROM inventaris`);
-      totalInventaris = invRows.reduce((sum, r) => {
-        const val = Math.max(
-          Number(r.jumlah ?? 0),
-          Number(r.jumlah_unit ?? 0),
-          Number(r.jumlah_barang ?? 0),
-          Number(r.jumlah_total ?? 0),
-          Number(r.jumlah_tersedia ?? 0),
-          Number(r.stok ?? 0),
-          Number(r.stok_barang ?? 0),
-          Number(r.tersedia ?? 0),
-          Number(r.qty ?? 0),
-          Number(r.kuantitas ?? 0),
-        );
-        return sum + val;
-      }, 0);
-    } catch (e) {
-      console.error("Hitung inventaris error:", e.message);
-    }
-
-    return NextResponse.json({
-      success: true,
-      data: formattedRows,
-      gedungList,
-      ruanganList,
-      stats: {
-        totalGedung,
-        totalInventaris,
+    return NextResponse.json(
+      {
+        success: true,
+        data: formattedRows,
+        gedungList: gedungRes,
+        ruanganList: ruanganRes,
+        stats: {
+          totalGedung,
+          totalInventaris,
+        },
       },
-    });
+      {
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
+      },
+    );
   } catch (error) {
     console.error("GET Peminjaman Error:", error);
     return NextResponse.json(
