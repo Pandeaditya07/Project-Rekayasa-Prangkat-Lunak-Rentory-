@@ -121,7 +121,7 @@ export async function GET() {
   }
 }
 
-// POST: Tambah data inventaris baru & isi semua kolom jumlah/stok yang ada
+// POST: Tambah data inventaris baru dengan generator ID otomatis
 export async function POST(req) {
   try {
     const body = await req.json();
@@ -130,11 +130,16 @@ export async function POST(req) {
     const jumlah = Number(body.jumlah ?? body.stok ?? 0);
     const kondisi = body.kondisi || "Baik";
 
-    const { namaCol, kategoriCol, jumlahCols, kondisiCol } =
+    const { idCol, namaCol, kategoriCol, jumlahCols, kondisiCol } =
       await getInventarisColumns();
 
-    const insertCols = [namaCol];
-    const insertVals = [nama];
+    const [maxRows] = await db.query(
+      `SELECT COALESCE(MAX(${idCol}), 0) + 1 AS nextId FROM inventaris`,
+    );
+    const nextId = maxRows[0]?.nextId || 1;
+
+    const insertCols = [idCol, namaCol];
+    const insertVals = [nextId, nama];
 
     if (kategoriCol) {
       insertCols.push(kategoriCol);
